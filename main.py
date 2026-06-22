@@ -88,6 +88,24 @@ from models.mistral_loader import model, tokenizer
 from rational_layer.scorer import score_response
 from prompt_layer.builder import build_prompt
 from memory_layer.memory import add_to_memory
+from tool_layer.actions import tool_router
+
+# User's Edge browser tabs metadata
+edge_all_open_tabs = [
+    {
+        "pageTitle": "Home - Microsoft Azure",
+        "pageUrl": "https://portal.azure.com/?utm_source=copilot.com",
+        "tabId": 338500697,
+        "isCurrent": True
+    }
+]
+
+def get_browser_context():
+    """
+    Returns info about the current active tab.
+    """
+    current_tab = next((tab for tab in edge_all_open_tabs if tab["isCurrent"]), None)
+    return current_tab
 
 def alya_reply(prompt, num_candidates=3):
     responses = []
@@ -96,7 +114,7 @@ def alya_reply(prompt, num_candidates=3):
     for _ in range(num_candidates):
         outputs = model.generate(
             **inputs,
-            max_new_tokens=80,
+            max_new_tokens=200,
             do_sample=True,
             temperature=0.7
         )
@@ -113,8 +131,18 @@ while True:
     if user_input.lower() in ["quit", "exit"]:
         break
 
-    reasoning_prompt = build_prompt(user_input)
-    alya_response = alya_reply(reasoning_prompt)
+    # Tool check
+    tool_result = tool_router(user_input)
+    if tool_result:
+        alya_response = f"(Tool result) {tool_result}"
+    else:
+        # Inject browser context into prompt
+        tab = get_browser_context()
+        context_info = ""
+        if tab:
+            context_info = f"(Note: You are currently viewing {tab['pageTitle']} at {tab['pageUrl']})"
+        reasoning_prompt = build_prompt(user_input, context_info)
+        alya_response = alya_reply(reasoning_prompt)
 
     add_to_memory(user_input, alya_response)
     print("Alya:", alya_response)
